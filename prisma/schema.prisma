@@ -1,0 +1,130 @@
+// Data model for the link-in-bio + analytics platform.
+// Provider is Postgres — designed to run against Neon or Supabase.
+// See README.md for setup instructions.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// A person or brand who owns one or more bio-link profiles.
+model Account {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String?
+  createdAt DateTime @default(now())
+
+  profiles Profile[]
+}
+
+// The public bio-link page itself (what gets shared on social media).
+// slug is what appears in the URL: yourdomain.com/{slug}
+model Profile {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  accountId   String
+  displayName String
+  bio         String?
+  avatarUrl   String?
+
+  // Free-form customization payload consumed by the template:
+  // { background, accent, textColor, font, buttonStyle }
+  theme       Json?
+
+  isPublished Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  links   Link[]
+  visits  Visit[]
+
+  @@index([accountId])
+}
+
+// A single button/link shown on a profile page.
+model Link {
+  id        String   @id @default(cuid())
+  profileId String
+  title     String
+  subtitle  String?
+  targetUrl String
+  icon      String?
+  position  Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  profile Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  clicks  Click[]
+
+  @@index([profileId])
+}
+
+// One record per pageview of a profile. This is "who landed on the Linktree page".
+model Visit {
+  id        String   @id @default(cuid())
+  profileId String
+  sessionId String
+
+  // Attribution — where they came from
+  referrer    String?
+  utmSource   String?
+  utmMedium   String?
+  utmCampaign String?
+  utmContent  String?
+  utmTerm     String?
+
+  // Device / environment
+  device    String?
+  os        String?
+  browser   String?
+  country   String?
+  city      String?
+  ipHash    String?
+  userAgent String?
+
+  createdAt DateTime @default(now())
+
+  profile Profile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  clicks  Click[]
+
+  @@index([profileId, createdAt])
+  @@index([sessionId])
+}
+
+// One record per click on a link. This is "where they went next".
+model Click {
+  id      String  @id @default(cuid())
+  linkId  String
+  visitId String?
+
+  sessionId String
+
+  // Attribution carried over from the visit, denormalized so click
+  // analytics don't always require a join back to Visit.
+  referrer    String?
+  utmSource   String?
+  utmMedium   String?
+  utmCampaign String?
+
+  device    String?
+  os        String?
+  browser   String?
+  country   String?
+  city      String?
+  ipHash    String?
+  userAgent String?
+
+  createdAt DateTime @default(now())
+
+  link  Link   @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  visit Visit? @relation(fields: [visitId], references: [id])
+
+  @@index([linkId, createdAt])
+  @@index([sessionId])
+}
